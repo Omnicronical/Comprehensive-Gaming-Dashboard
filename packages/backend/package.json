@@ -1,0 +1,41 @@
+{
+  "name": "@gaming-analytics/backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "lint": "eslint . --ext ts --report-unused-disable-directives --max-warnings 0",
+    "migrate:make": "knex migrate:make --knexfile src/db/knexfile.ts",
+    "migrate:latest": "knex migrate:latest --knexfile src/db/knexfile.ts",
+    "migrate:rollback": "knex migrate:rollback --knexfile src/db/knexfile.ts",
+    "migrate:status": "knex migrate:status --knexfile src/db/knexfile.ts"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "cors": "^2.8.5",
+    "helmet": "^7.1.0",
+    "dotenv": "^16.4.1",
+    "pg": "^8.11.3",
+    "redis": "^4.6.12",
+    "mongodb": "^6.3.0",
+    "bcrypt": "^5.1.1",
+    "jsonwebtoken": "^9.0.2",
+    "bull": "^4.12.0",
+    "socket.io": "^4.6.1",
+    "winston": "^3.11.0",
+    "zod": "^3.22.4",
+    "knex": "^3.1.0",
+    "axios": "^1.6.5"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.21",
+    "@types/cors": "^2.8.17",
+    "@types/bcrypt": "^5.0.2",
+    "@types/jsonwebtoken": "^9.0.5",
+    "@types/node": "^20.11.5",
+    "tsx": "^4.7.0"
+  }
+}
