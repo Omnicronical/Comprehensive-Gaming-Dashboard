@@ -583,7 +583,10 @@
   - Implement recent activity widget
   - _Requirements: 5.1, 6.1_
 
-- [ ] 20. Build analytics visualization modules
+- [-] 20. Build analytics visualization modules
+
+
+
 - [ ] 20.1 Implement playtime pie chart widget
   - Create PlaytimePieChart component using Recharts
   - Fetch and display game distribution data
