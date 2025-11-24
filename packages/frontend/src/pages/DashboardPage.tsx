@@ -1,7 +1,79 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../store/authStore';
 import { usePlatformStore } from '../store/platformStore';
+import api from '../utils/api';
+
+interface DashboardData {
+  totalPlaytime: number;
+  totalGames: number;
+  totalAchievements: number;
+  recentGames: Array<{
+    id: string;
+    title: string;
+    playtime: number;
+  }>;
+}
+
+function DashboardStats() {
+  const [data, setData] = useState<DashboardData | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    loadDashboardData();
+  }, []);
+
+  const loadDashboardData = async () => {
+    try {
+      const response = await api.get('/api/analytics/dashboard');
+      setData(response.data);
+    } catch (error) {
+      console.error('Failed to load dashboard data:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const formatPlaytime = (minutes: number): string => {
+    const hours = Math.floor(minutes / 60);
+    if (hours < 1) return `${minutes}m`;
+    return `${hours}h`;
+  };
+
+  if (loading) {
+    return (
+      <div className="grid md:grid-cols-3 gap-6 mb-6">
+        {[1, 2, 3].map((i) => (
+          <div key={i} className="glass-card p-6 animate-pulse">
+            <div className="h-4 bg-white/20 rounded w-1/2 mb-2"></div>
+            <div className="h-8 bg-white/20 rounded w-3/4"></div>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid md:grid-cols-3 gap-6 mb-6">
+      <div className="glass-card p-6">
+        <div className="text-white/70 text-sm mb-1">Total Playtime</div>
+        <div className="text-3xl font-bold text-white">
+          {data ? formatPlaytime(data.totalPlaytime) : '0h'}
+        </div>
+      </div>
+
+      <div className="glass-card p-6">
+        <div className="text-white/70 text-sm mb-1">Games Owned</div>
+        <div className="text-3xl font-bold text-white">{data?.totalGames || 0}</div>
+      </div>
+
+      <div className="glass-card p-6">
+        <div className="text-white/70 text-sm mb-1">Achievements</div>
+        <div className="text-3xl font-bold text-white">{data?.totalAchievements || 0}</div>
+      </div>
+    </div>
+  );
+}
 
 export default function DashboardPage() {
   const { user, logout } = useAuthStore();
@@ -37,26 +109,7 @@ export default function DashboardPage() {
         </div>
 
         {/* Quick Stats */}
-        <div className="grid md:grid-cols-3 gap-6 mb-6">
-          <div className="glass-card p-6">
-            <div className="text-white/70 text-sm mb-1">Connected Platforms</div>
-            <div className="text-3xl font-bold text-white">
-              {platforms.filter((p) => p.isActive).length}
-            </div>
-          </div>
-
-          <div className="glass-card p-6">
-            <div className="text-white/70 text-sm mb-1">Total Playtime</div>
-            <div className="text-3xl font-bold text-white">0h</div>
-            <div className="text-white/50 text-xs mt-1">Coming soon</div>
-          </div>
-
-          <div className="glass-card p-6">
-            <div className="text-white/70 text-sm mb-1">Achievements</div>
-            <div className="text-3xl font-bold text-white">0</div>
-            <div className="text-white/50 text-xs mt-1">Coming soon</div>
-          </div>
-        </div>
+        <DashboardStats />
 
         {/* Platforms Section */}
         <div className="glass-card p-6 mb-6">
@@ -85,9 +138,7 @@ export default function DashboardPage() {
               {platforms.map((platform) => (
                 <div key={platform.id} className="glass-card p-4">
                   <div className="flex items-center justify-between mb-2">
-                    <span className="text-white font-semibold capitalize">
-                      {platform.platform}
-                    </span>
+                    <span className="text-white font-semibold capitalize">{platform.platform}</span>
                     <span
                       className={`text-xs px-2 py-1 rounded ${
                         platform.syncStatus === 'syncing'
@@ -124,21 +175,15 @@ export default function DashboardPage() {
             </div>
             <div className="glass-card p-4">
               <h3 className="text-white font-semibold mb-2">🎮 Game Library</h3>
-              <p className="text-white/70 text-sm">
-                Browse and search your entire game collection
-              </p>
+              <p className="text-white/70 text-sm">Browse and search your entire game collection</p>
             </div>
             <div className="glass-card p-4">
               <h3 className="text-white font-semibold mb-2">🏆 Achievement Tracking</h3>
-              <p className="text-white/70 text-sm">
-                Track achievements across all platforms
-              </p>
+              <p className="text-white/70 text-sm">Track achievements across all platforms</p>
             </div>
             <div className="glass-card p-4">
               <h3 className="text-white font-semibold mb-2">💰 Spending Analysis</h3>
-              <p className="text-white/70 text-sm">
-                Understand your gaming spending habits
-              </p>
+              <p className="text-white/70 text-sm">Understand your gaming spending habits</p>
             </div>
           </div>
         </div>

@@ -8,6 +8,8 @@ import {
   RawPurchase,
   RawProfile,
   RateLimitConfig,
+
+  /* eslint-disable @typescript-eslint/no-explicit-any */
 } from '../../types/platform';
 import { Game, GameSession, Achievement, Purchase } from '../../types/entities';
 import { getRateLimiter } from '../../utils/rateLimiter';
@@ -53,13 +55,13 @@ export class SteamAdapter extends PlatformAdapter {
    * Verify Steam OpenID response and extract Steam ID
    * Note: Steam doesn't use traditional OAuth tokens
    */
-  async exchangeCode(code: string, redirectUri: string): Promise<TokenSet> {
+  async exchangeCode(code: string, _redirectUri: string): Promise<TokenSet> {
     // In Steam's case, the "code" is actually the full OpenID response
     // We need to verify it and extract the Steam ID
     console.log('Steam exchangeCode called');
     console.log('Code length:', code.length);
     console.log('Full code:', code);
-    
+
     const steamId = this.extractSteamId(code);
 
     console.log('Extracted Steam ID:', steamId);
@@ -131,9 +133,7 @@ export class SteamAdapter extends PlatformAdapter {
     return games.map((game: any) => ({
       gameId: game.appid.toString(),
       minutes: game.playtime_forever || 0,
-      lastPlayed: game.rtime_last_played
-        ? new Date(game.rtime_last_played * 1000)
-        : undefined,
+      lastPlayed: game.rtime_last_played ? new Date(game.rtime_last_played * 1000) : undefined,
     }));
   }
 
@@ -284,10 +284,10 @@ export class SteamAdapter extends PlatformAdapter {
     try {
       // Parse the URL to get query parameters
       const url = new URL(openIdResponse);
-      
+
       // Get the claimed_id parameter which contains the Steam ID
       const claimedId = url.searchParams.get('openid.claimed_id');
-      
+
       if (claimedId) {
         // Extract Steam ID from the claimed_id URL
         // Format: https://steamcommunity.com/openid/id/76561198173190555
@@ -297,7 +297,7 @@ export class SteamAdapter extends PlatformAdapter {
           return idMatch[1];
         }
       }
-      
+
       // Fallback: try identity parameter
       const identity = url.searchParams.get('openid.identity');
       if (identity) {
@@ -307,7 +307,7 @@ export class SteamAdapter extends PlatformAdapter {
           return idMatch[1];
         }
       }
-      
+
       console.error('Could not extract Steam ID from URL parameters');
       console.error('claimed_id:', claimedId);
       console.error('identity:', identity);

@@ -7,6 +7,7 @@ import { Server } from 'socket.io';
 import authRoutes from './routes/auth.routes';
 import platformRoutes from './routes/platform.routes';
 import syncRoutes from './routes/sync.routes';
+import analyticsRoutes from './routes/analytics.routes';
 import { startSyncWorker } from './services/queue/syncWorker';
 
 // Load environment variables
@@ -45,6 +46,7 @@ app.get('/health', (_req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/platforms', platformRoutes);
 app.use('/api/sync', syncRoutes);
+app.use('/api/analytics', analyticsRoutes);
 
 // API info endpoint
 app.get('/api', (_req, res) => {
@@ -56,6 +58,7 @@ app.get('/api', (_req, res) => {
       auth: '/api/auth',
       platforms: '/api/platforms',
       sync: '/api/sync',
+      analytics: '/api/analytics',
     },
   });
 });
@@ -70,20 +73,13 @@ io.on('connection', (socket) => {
 });
 
 // Error handling middleware
-app.use(
-  (
-    err: Error,
-    _req: express.Request,
-    res: express.Response,
-    _next: express.NextFunction
-  ) => {
-    console.error('Error:', err);
-    res.status(500).json({
-      error: 'Internal server error',
-      message: process.env.NODE_ENV === 'development' ? err.message : undefined,
-    });
-  }
-);
+app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  console.error('Error:', err);
+  res.status(500).json({
+    error: 'Internal server error',
+    message: process.env.NODE_ENV === 'development' ? err.message : undefined,
+  });
+});
 
 const PORT = process.env.PORT || 3000;
 
@@ -91,7 +87,7 @@ httpServer.listen(PORT, () => {
   console.log(`🚀 Server running on port ${PORT}`);
   console.log(`📊 Environment: ${process.env.NODE_ENV || 'development'}`);
   console.log(`🔗 Frontend URL: ${process.env.FRONTEND_URL || 'http://localhost:5173'}`);
-  
+
   // Start sync worker
   startSyncWorker();
 });

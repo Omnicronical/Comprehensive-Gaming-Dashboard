@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { apiClient } from '../utils/api';
 import { PlatformAccount, Platform } from '../types/entities';
 
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
 interface PlatformState {
   platforms: PlatformAccount[];
   isLoading: boolean;
@@ -15,7 +17,7 @@ interface PlatformState {
   clearError: () => void;
 }
 
-export const usePlatformStore = create<PlatformState>((set, get) => ({
+export const usePlatformStore = create<PlatformState>((set) => ({
   platforms: [],
   isLoading: false,
   error: null,

@@ -1,9 +1,11 @@
 import db from '../db/connection';
 import { getAdapter } from './platform.service';
 import { generateUUID } from '../utils/uuid';
-import { Platform, SyncJob as SyncJobEntity, Game } from '../types/entities';
+import { Platform, SyncJob as SyncJobEntity } from '../types/entities';
 import { addSyncJob, SyncJobData } from './queue/syncQueue';
 import { Job } from 'bull';
+
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unused-vars */
 
 /**
  * Create and queue a sync job
@@ -68,9 +70,7 @@ export async function processSyncJob(job: Job<SyncJobData>): Promise<void> {
     });
 
     // Get platform account with tokens
-    const platformAccount = await db('platform_accounts')
-      .where({ id: platformAccountId })
-      .first();
+    const platformAccount = await db('platform_accounts').where({ id: platformAccountId }).first();
 
     if (!platformAccount) {
       throw new Error('Platform account not found');
@@ -106,6 +106,35 @@ export async function processSyncJob(job: Job<SyncJobData>): Promise<void> {
       itemsSynced++;
     }
 
+    // Sync achievements (for games that support them)
+    console.log('Syncing achievements...');
+    const gamesList = await db('games');
+    let achievementCount = 0;
+
+    for (const game of gamesList.slice(0, 10)) {
+      // Limit to first 10 games to avoid rate limits
+      try {
+        const gameMetadata =
+          typeof game.metadata === 'string' ? JSON.parse(game.metadata) : game.metadata;
+        const platformGameId = gameMetadata[`${platform}AppId`];
+
+        if (platformGameId) {
+          const rawAchievements = await adapter.fetchAchievements(tokens, platformGameId);
+
+          for (const rawAch of rawAchievements) {
+            await syncAchievement(adapter, rawAch, game.id, userId);
+            achievementCount++;
+          }
+        }
+      } catch (error) {
+        // Game might not have achievements, skip
+        console.log(`Skipping achievements for game ${game.title}`);
+      }
+    }
+
+    console.log(`Synced ${achievementCount} achievements`);
+    itemsSynced += achievementCount;
+
     // Update sync job as completed
     await db('sync_jobs').where({ id: syncJob.id }).update({
       status: 'completed',
@@ -134,18 +163,22 @@ export async function processSyncJob(job: Job<SyncJobData>): Promise<void> {
     });
 
     // Update sync job as failed
-    await db('sync_jobs').where({ id: syncJob.id }).update({
-      status: 'failed',
-      completed_at: db.fn.now(),
-      errors: JSON.stringify(errors),
-      retry_count: currentJob.retry_count + 1,
-    });
+    await db('sync_jobs')
+      .where({ id: syncJob.id })
+      .update({
+        status: 'failed',
+        completed_at: db.fn.now(),
+        errors: JSON.stringify(errors),
+        retry_count: currentJob.retry_count + 1,
+      });
 
     // Update platform account sync status
-    await db('platform_accounts').where({ id: platformAccountId }).update({
-      sync_status: 'error',
-      sync_error: error instanceof Error ? error.message : 'Unknown error',
-    });
+    await db('platform_accounts')
+      .where({ id: platformAccountId })
+      .update({
+        sync_status: 'error',
+        sync_error: error instanceof Error ? error.message : 'Unknown error',
+      });
 
     throw error;
   }
@@ -154,59 +187,36 @@ export async function processSyncJob(job: Job<SyncJobData>): Promise<void> {
 /**
  * Sync a game to the database
  */
-async function syncGame(adapter: any, rawGame: any, userId: string, platformAccountId: string): Promise<string> {
+async function syncGame(
+  adapter: any,
+  rawGame: any,
+  userId: string,
+  platformAccountId: string
+): Promise<string> {
+  const { upsertGame } = await import('./game.service');
   const gameData = adapter.transformGame(rawGame);
 
-  // Check if game exists
-  const existing = await db('games')
-    .where({ normalized_title: gameData.normalizedTitle })
-    .first();
-
-  if (existing) {
-    // Update platforms array if needed
-    const platforms = typeof existing.platforms === 'string' 
-      ? JSON.parse(existing.platforms) 
-      : existing.platforms || [];
-    
-    if (!platforms.includes(adapter.getPlatform())) {
-      platforms.push(adapter.getPlatform());
-
-      await db('games').where({ id: existing.id }).update({
-        platforms: JSON.stringify(platforms),
-        updated_at: db.fn.now(),
-      });
-    }
-
-    return existing.id;
-  }
-
-  // Create new game
-  const gameId = generateUUID();
-  await db('games').insert({
-    id: gameId,
-    title: gameData.title,
-    normalized_title: gameData.normalizedTitle,
-    platforms: JSON.stringify(gameData.platforms || [adapter.getPlatform()]),
-    genres: JSON.stringify(gameData.genres || []),
-    cover_image_url: gameData.coverImageUrl,
-    developer: gameData.developer,
-    publisher: gameData.publisher,
-    metadata: JSON.stringify(gameData.metadata || {}),
-  });
-
-  return gameId;
+  const game = await upsertGame(gameData);
+  return game.id;
 }
 
 /**
  * Sync playtime to the database
  */
-async function syncPlaytime(adapter: any, rawPlaytime: any, userId: string, platformAccountId: string): Promise<void> {
+async function syncPlaytime(
+  adapter: any,
+  rawPlaytime: any,
+  userId: string,
+  platformAccountId: string
+): Promise<void> {
+  const { upsertGameSession } = await import('./session.service');
+
   // Find game by platform-specific ID
   const platformGameId = rawPlaytime.gameId;
   const metadataKey = `${adapter.getPlatform()}AppId`;
 
   const game = await db('games')
-    .whereRaw(`metadata->>'${metadataKey}' = ?`, [platformGameId])
+    .whereRaw(`JSON_EXTRACT(metadata, '$.${metadataKey}') = ?`, [platformGameId])
     .first();
 
   if (!game) {
@@ -216,38 +226,14 @@ async function syncPlaytime(adapter: any, rawPlaytime: any, userId: string, plat
 
   const sessionData = adapter.transformSession(rawPlaytime, game.id, userId);
 
-  // Check if session already exists
-  const existing = await db('game_sessions')
-    .where({
-      user_id: userId,
-      game_id: game.id,
-      platform_account_id: platformAccountId,
-    })
-    .first();
-
-  if (existing) {
-    // Update existing session
-    await db('game_sessions').where({ id: existing.id }).update({
-      duration_minutes: sessionData.durationMinutes,
-      end_time: sessionData.endTime,
-      updated_at: db.fn.now(),
-    });
-  } else {
-    // Create new session
-    const sessionId = generateUUID();
-    await db('game_sessions').insert({
-      id: sessionId,
-      user_id: userId,
-      game_id: game.id,
-      platform_account_id: platformAccountId,
-      start_time: sessionData.startTime,
-      end_time: sessionData.endTime,
-      duration_minutes: sessionData.durationMinutes,
-      platform: adapter.getPlatform(),
-      platform_session_id: sessionData.platformSessionId,
-      in_game_stats: sessionData.inGameStats ? JSON.stringify(sessionData.inGameStats) : null,
-    });
-  }
+  await upsertGameSession({
+    userId,
+    gameId: game.id,
+    platform: adapter.getPlatform(),
+    durationMinutes: sessionData.durationMinutes,
+    startTime: sessionData.startTime,
+    endTime: sessionData.endTime,
+  });
 }
 
 /**
@@ -266,7 +252,10 @@ export async function getSyncJobStatus(jobId: string): Promise<SyncJobEntity | n
 /**
  * Get sync jobs for a user
  */
-export async function getUserSyncJobs(userId: string, limit: number = 10): Promise<SyncJobEntity[]> {
+export async function getUserSyncJobs(
+  userId: string,
+  limit: number = 10
+): Promise<SyncJobEntity[]> {
   const jobs = await db('sync_jobs')
     .where({ user_id: userId })
     .orderBy('created_at', 'desc')
@@ -277,8 +266,12 @@ export async function getUserSyncJobs(userId: string, limit: number = 10): Promi
 
 /**
  * Trigger immediate sync for a platform account
+ * Processes sync immediately without queue (for development without Redis)
  */
-export async function triggerSync(userId: string, platformAccountId: string): Promise<SyncJobEntity> {
+export async function triggerSync(
+  userId: string,
+  platformAccountId: string
+): Promise<SyncJobEntity> {
   const platformAccount = await db('platform_accounts')
     .where({ id: platformAccountId, user_id: userId })
     .first();
@@ -287,7 +280,50 @@ export async function triggerSync(userId: string, platformAccountId: string): Pr
     throw new Error('Platform account not found');
   }
 
-  return createSyncJob(userId, platformAccountId, platformAccount.platform, 'full');
+  // Create sync job record
+  const jobId = generateUUID();
+  await db('sync_jobs').insert({
+    id: jobId,
+    user_id: userId,
+    platform_account_id: platformAccountId,
+    status: 'pending',
+    sync_type: 'full',
+    items_synced: 0,
+    errors: JSON.stringify([]),
+    retry_count: 0,
+  });
+
+  const job = await db('sync_jobs').where({ id: jobId }).first();
+
+  // Process sync immediately (without queue for development)
+  const syncJobData: SyncJobData = {
+    userId,
+    platformAccountId,
+    platform: platformAccount.platform,
+    syncType: 'full',
+  };
+
+  // Process in background without blocking
+  processSyncJob({ data: syncJobData } as Job<SyncJobData>)
+    .then(() => console.log('Sync completed successfully'))
+    .catch((err) => console.error('Sync failed:', err));
+
+  return mapSyncJob(job);
+}
+
+/**
+ * Sync an achievement to the database
+ */
+async function syncAchievement(
+  adapter: any,
+  rawAchievement: any,
+  gameId: string,
+  userId: string
+): Promise<void> {
+  const { upsertAchievement } = await import('./achievement.service');
+  const achievementData = adapter.transformAchievement(rawAchievement, gameId, userId);
+
+  await upsertAchievement(achievementData);
 }
 
 /**

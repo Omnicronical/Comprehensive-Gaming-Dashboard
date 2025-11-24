@@ -37,16 +37,17 @@ export default function PlatformCallbackPage() {
 
         setStatus('processing');
         await linkPlatform(platform, code, state);
-        
+
         setStatus('success');
-        
+
         // Redirect to platforms page after a short delay
         setTimeout(() => {
           navigate('/platforms');
         }, 2000);
-      } catch (err: any) {
-        console.error('Platform linking error:', err);
-        setError(err.response?.data?.error || err.message || 'Failed to link platform');
+      } catch (err: unknown) {
+        const error = err as { response?: { data?: { error?: string } }; message?: string };
+        console.error('Platform linking error:', error);
+        setError(error.response?.data?.error || error.message || 'Failed to link platform');
         setStatus('error');
       }
     };
