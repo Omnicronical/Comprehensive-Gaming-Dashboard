@@ -56,24 +56,76 @@ class MockDatabase {
         };
       },
 
-      where: (conditions: any) => {
+      clone: () => {
+        // Return a new query builder with the same table
+        return queryBuilder;
+      },
+
+      where: (conditionsOrKey: any, value?: any) => {
+        // Support both where({ key: value }) and where('key', value) syntax
+        const conditions =
+          typeof conditionsOrKey === 'string' ? { [conditionsOrKey]: value } : conditionsOrKey;
+
         const filtered = this.tables[tableName].filter((row) => {
-          return Object.keys(conditions).every((key) => row[key] === conditions[key]);
+          return Object.keys(conditions).every((key) => {
+            // Handle table.column format by extracting just the column name
+            const columnName = key.includes('.') ? key.split('.')[1] : key;
+            return row[columnName] === conditions[key];
+          });
         });
 
-        // Make the where result thenable so it can be awaited directly
-        const result: any = {
+        // Helper function to create a where result object
+        const createWhereResult = (data: any[]): any => ({
+          clone: () => createWhereResult(data),
           then(resolve: any) {
-            resolve(filtered);
+            resolve(data);
+          },
+          where(conditionsOrKey: any, value?: any) {
+            // Support both where({ key: value }) and where('key', value) syntax
+            const conditions =
+              typeof conditionsOrKey === 'string' ? { [conditionsOrKey]: value } : conditionsOrKey;
+
+            // Allow chaining additional where clauses
+            const furtherFiltered = data.filter((row) => {
+              return Object.keys(conditions).every((key) => {
+                // Handle table.column format by extracting just the column name
+                const columnName = key.includes('.') ? key.split('.')[1] : key;
+                return row[columnName] === conditions[key];
+              });
+            });
+            // Create a new result with the filtered data, recursively supporting more where() calls
+            return createWhereResult(furtherFiltered);
+          },
+          whereIn(column: string, values: any[]) {
+            // Allow filtering by multiple values
+            const columnName = column.includes('.') ? column.split('.')[1] : column;
+            const furtherFiltered = data.filter((row) => values.includes(row[columnName]));
+            return createWhereResult(furtherFiltered);
           },
           first() {
-            return Promise.resolve(filtered[0] || null);
+            return Promise.resolve(data[0] || null);
+          },
+          select(...columns: string[]) {
+            // If no columns specified, return filtered rows
+            if (columns.length === 0) {
+              return Promise.resolve([...data]);
+            }
+            // If columns specified, project only those columns
+            return Promise.resolve(
+              data.map((row) => {
+                const projected: any = {};
+                columns.forEach((col) => {
+                  projected[col] = row[col];
+                });
+                return projected;
+              })
+            );
           },
           sum(column: string) {
             const columnName = column.includes(' as ') ? column.split(' as ')[1] : column;
             const actualColumn = column.includes(' as ') ? column.split(' as ')[0] : column;
 
-            const total = filtered.reduce((sum, row) => {
+            const total = data.reduce((sum, row) => {
               const value =
                 typeof row[actualColumn] === 'string'
                   ? parseFloat(row[actualColumn])
@@ -87,12 +139,12 @@ class MockDatabase {
             const columnName = column.includes(' as ') ? column.split(' as ')[1] : 'count';
             return {
               first() {
-                return Promise.resolve({ [columnName]: filtered.length });
+                return Promise.resolve({ [columnName]: data.length });
               },
             };
           },
           orderBy(column: string, direction: string = 'asc') {
-            const sorted = [...filtered].sort((a, b) => {
+            const sorted = [...data].sort((a, b) => {
               if (direction === 'desc') {
                 return b[column] > a[column] ? 1 : -1;
               }
@@ -108,38 +160,38 @@ class MockDatabase {
               },
             };
           },
-          update: (data: any) => {
+          update: (updateData: any) => {
             // Process data to handle function calls like db.fn.now()
-            const processedData = { ...data };
+            const processedData = { ...updateData };
             Object.keys(processedData).forEach((key) => {
               if (typeof processedData[key] === 'function') {
                 processedData[key] = processedData[key]();
               }
             });
 
-            filtered.forEach((row) => {
+            data.forEach((row) => {
               Object.assign(row, processedData);
               row.updated_at = new Date();
             });
 
             return {
               returning(_fields: string[]) {
-                return Promise.resolve(filtered);
+                return Promise.resolve(data);
               },
             };
           },
           delete: () => {
-            filtered.forEach((row) => {
+            data.forEach((row) => {
               const index = this.tables[tableName].indexOf(row);
               if (index > -1) {
                 this.tables[tableName].splice(index, 1);
               }
             });
-            return Promise.resolve(filtered.length);
+            return Promise.resolve(data.length);
           },
-        };
+        });
 
-        return result;
+        return createWhereResult(filtered);
       },
 
       orderBy: (column: string, direction: string = 'asc') => {

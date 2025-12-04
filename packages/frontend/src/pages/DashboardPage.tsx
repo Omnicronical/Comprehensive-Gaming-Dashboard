@@ -4,6 +4,7 @@ import { useAuthStore } from '../store/authStore';
 import { usePlatformStore } from '../store/platformStore';
 import api from '../utils/api';
 import PlaytimePieChart from '../components/PlaytimePieChart';
+import AchievementTimeline from '../components/AchievementTimeline';
 
 interface DashboardData {
   totalPlaytime: number;
@@ -167,27 +168,20 @@ export default function DashboardPage() {
         {/* Analytics Visualizations */}
         <div className="grid lg:grid-cols-2 gap-6 mb-6">
           <PlaytimePieChart />
+          <AchievementTimeline />
+        </div>
 
-          {/* Coming Soon Placeholder */}
-          <div className="glass-card p-6">
-            <h3 className="text-xl font-bold text-white mb-4">More Charts Coming Soon</h3>
-            <div className="space-y-3">
-              <div className="glass-card p-4">
-                <h4 className="text-white font-semibold mb-2">💰 Spending Trends</h4>
-                <p className="text-white/70 text-sm">Track your gaming expenses over time</p>
-              </div>
-              <div className="glass-card p-4">
-                <h4 className="text-white font-semibold mb-2">📅 Activity Heatmap</h4>
-                <p className="text-white/70 text-sm">
-                  See your gaming patterns throughout the year
-                </p>
-              </div>
-              <div className="glass-card p-4">
-                <h4 className="text-white font-semibold mb-2">🏆 Achievement Timeline</h4>
-                <p className="text-white/70 text-sm">
-                  View your achievement unlocks chronologically
-                </p>
-              </div>
+        {/* More Charts Coming Soon */}
+        <div className="glass-card p-6 mb-6">
+          <h3 className="text-xl font-bold text-white mb-4">More Charts Coming Soon</h3>
+          <div className="grid md:grid-cols-2 gap-4">
+            <div className="glass-card p-4">
+              <h4 className="text-white font-semibold mb-2">💰 Spending Trends</h4>
+              <p className="text-white/70 text-sm">Track your gaming expenses over time</p>
+            </div>
+            <div className="glass-card p-4">
+              <h4 className="text-white font-semibold mb-2">📅 Activity Heatmap</h4>
+              <p className="text-white/70 text-sm">See your gaming patterns throughout the year</p>
             </div>
           </div>
         </div>

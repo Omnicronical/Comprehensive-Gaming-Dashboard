@@ -587,6 +587,9 @@
 
 
 
+
+
+
 - [ ] 20.1 Implement playtime pie chart widget
   - Create PlaytimePieChart component using Recharts
   - Fetch and display game distribution data
@@ -608,7 +611,14 @@
   - Implement date range selection
   - _Requirements: 5.1_
 
-- [ ] 20.4 Implement achievement timeline widget
+- [x] 20.4 Implement achievement timeline widget
+
+
+
+
+
+
+
   - Create AchievementTimeline component
   - Display achievements chronologically
   - Add filtering by platform and game

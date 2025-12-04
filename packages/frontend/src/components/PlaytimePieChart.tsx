@@ -36,15 +36,19 @@ export default function PlaytimePieChart({ className = '' }: PlaytimePieChartPro
       setLoading(true);
       setError(null);
       const response = await api.get<{
-        byPlatform: Array<{ platform: string; minutes: number }>;
+        success: boolean;
+        data: {
+          byPlatform: Array<{ platform: string; minutes: number }>;
+        };
       }>('/api/analytics/playtime');
 
       // Transform the data for the pie chart
-      const playtimeData = response.data.byPlatform.map((item) => ({
+      const playtimeData = response.data.data.byPlatform.map((item) => ({
         platform: item.platform,
         minutes: item.minutes,
       }));
 
+      console.log('Playtime data received:', playtimeData);
       setData(playtimeData);
     } catch (err) {
       console.error('Failed to load playtime data:', err);
@@ -122,6 +126,30 @@ export default function PlaytimePieChart({ className = '' }: PlaytimePieChartPro
   // Calculate total for percentage display
   const total = data.reduce((sum, item) => sum + item.minutes, 0);
   const dataWithTotal = data.map((item) => ({ ...item, total }));
+
+  // Special handling for single platform
+  if (data.length === 1) {
+    return (
+      <div className={`glass-card p-6 ${className}`}>
+        <h3 className="text-xl font-bold text-white mb-4">Playtime by Platform</h3>
+        <div className="h-80 flex flex-col items-center justify-center">
+          <div className="text-center">
+            <div
+              className="w-48 h-48 rounded-full mx-auto mb-4 flex items-center justify-center"
+              style={{ backgroundColor: COLORS[0] }}
+            >
+              <div className="text-white text-center">
+                <p className="text-2xl font-bold capitalize">{data[0].platform}</p>
+                <p className="text-lg">{formatPlaytime(data[0].minutes)}</p>
+                <p className="text-sm opacity-75">100%</p>
+              </div>
+            </div>
+            <p className="text-white/70 text-sm">You currently have one platform connected</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={`glass-card p-6 ${className}`}>

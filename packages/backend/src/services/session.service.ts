@@ -13,20 +13,45 @@ export async function upsertGameSession(sessionData: Partial<GameSession>): Prom
     throw new Error('userId, gameId, and platform are required');
   }
 
-  const sessionId = generateUUID();
+  // Check if a session already exists for this user/game/platform
+  const existing = await db('game_sessions')
+    .where({
+      user_id: sessionData.userId,
+      game_id: sessionData.gameId,
+      platform: sessionData.platform,
+    })
+    .first();
 
-  await db('game_sessions').insert({
-    id: sessionId,
-    user_id: sessionData.userId,
-    game_id: sessionData.gameId,
-    platform: sessionData.platform,
-    duration_minutes: sessionData.durationMinutes || 0,
-    start_time: sessionData.startTime || new Date(),
-    end_time: sessionData.endTime || new Date(),
-  });
+  if (existing) {
+    // Update existing session
+    await db('game_sessions')
+      .where({ id: existing.id })
+      .update({
+        duration_minutes: sessionData.durationMinutes || existing.duration_minutes,
+        start_time: sessionData.startTime || existing.start_time,
+        end_time: sessionData.endTime || existing.end_time,
+        updated_at: db.fn.now(),
+      });
 
-  const created = await db('game_sessions').where({ id: sessionId }).first();
-  return mapGameSession(created);
+    const updated = await db('game_sessions').where({ id: existing.id }).first();
+    return mapGameSession(updated);
+  } else {
+    // Create new session
+    const sessionId = generateUUID();
+
+    await db('game_sessions').insert({
+      id: sessionId,
+      user_id: sessionData.userId,
+      game_id: sessionData.gameId,
+      platform: sessionData.platform,
+      duration_minutes: sessionData.durationMinutes || 0,
+      start_time: sessionData.startTime || new Date(),
+      end_time: sessionData.endTime || new Date(),
+    });
+
+    const created = await db('game_sessions').where({ id: sessionId }).first();
+    return mapGameSession(created);
+  }
 }
 
 /**
@@ -100,9 +125,12 @@ function mapGameSession(row: any): GameSession {
     userId: row.user_id,
     gameId: row.game_id,
     platform: row.platform,
+    platformAccountId: row.platform_account_id,
+    platformSessionId: row.platform_session_id,
     durationMinutes: row.duration_minutes,
     startTime: row.start_time,
     endTime: row.end_time,
+    inGameStats: row.in_game_stats ? JSON.parse(row.in_game_stats) : undefined,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

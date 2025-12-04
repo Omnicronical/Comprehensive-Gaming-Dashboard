@@ -34,6 +34,17 @@ export async function getPlaytimeAnalytics(
   userId: string,
   filters?: PlaytimeFilters
 ): Promise<PlaytimeAnalytics> {
+  console.log('=== getPlaytimeAnalytics called ===');
+  console.log('userId:', userId);
+  console.log('filters:', filters);
+
+  // First, let's see what's in the game_sessions table
+  const allSessionsInDb = await db('game_sessions');
+  console.log(`Total sessions in DB: ${allSessionsInDb.length}`);
+  if (allSessionsInDb.length > 0) {
+    console.log('Sample session:', allSessionsInDb[0]);
+  }
+
   // Build base query with filters
   let query = db('game_sessions').where('game_sessions.user_id', userId);
 
@@ -50,66 +61,78 @@ export async function getPlaytimeAnalytics(
     query = query.whereIn('game_sessions.platform', filters.platforms);
   }
 
-  // Get total playtime
-  const totalResult = await query.clone().sum('duration_minutes as total').first();
-  const totalMinutes = Number(totalResult?.total || 0);
+  // Get all sessions matching the filters
+  const allSessions = await query;
+  console.log(`Found ${allSessions.length} sessions for user ${userId} after filtering`);
 
-  // Get playtime by platform
-  const byPlatformQuery = query
-    .clone()
-    .select('platform')
-    .sum('duration_minutes as minutes')
-    .groupBy('platform');
+  // Calculate total playtime
+  const totalMinutes = allSessions.reduce((sum: number, session: any) => {
+    return sum + Number(session.duration_minutes || 0);
+  }, 0);
 
-  const byPlatformResults = await byPlatformQuery;
-  const byPlatform = byPlatformResults.map((row: any) => ({
-    platform: row.platform as Platform,
-    minutes: Number(row.minutes || 0),
+  // Aggregate by platform
+  const platformMap = new Map<Platform, number>();
+  allSessions.forEach((session: any) => {
+    const platform = session.platform as Platform;
+    const minutes = Number(session.duration_minutes || 0);
+    console.log(`Session: platform=${platform}, minutes=${minutes}`);
+    platformMap.set(platform, (platformMap.get(platform) || 0) + minutes);
+  });
+
+  const byPlatform = Array.from(platformMap.entries()).map(([platform, minutes]) => ({
+    platform,
+    minutes,
   }));
+  console.log(`byPlatform result:`, byPlatform);
 
   // Get playtime by game with game details
-  const byGameQuery = query
-    .clone()
-    .join('games', 'game_sessions.game_id', 'games.id')
-    .select('games.id as gameId', 'games.title as gameTitle')
-    .select(db.raw('GROUP_CONCAT(DISTINCT game_sessions.platform) as platforms'))
-    .sum('game_sessions.duration_minutes as minutes')
-    .groupBy('games.id', 'games.title');
+  // Use the same sessions we already fetched
+  const allGames: any[] = await db('games');
+  const gamesMap = new Map(allGames.map((g: any) => [g.id, g]));
 
-  const byGameResults = await byGameQuery;
-  const byGame = byGameResults.map((row: any) => ({
-    gameId: row.gameId,
-    gameTitle: row.gameTitle,
-    minutes: Number(row.minutes || 0),
-    platforms: (row.platforms || '').split(',').filter(Boolean) as Platform[],
+  // Aggregate platforms for each game
+  const gameMap = new Map<
+    string,
+    { gameId: string; gameTitle: string; minutes: number; platforms: Set<Platform> }
+  >();
+
+  allSessions.forEach((session: any) => {
+    const gameId = session.game_id;
+    const game = gamesMap.get(gameId);
+
+    if (!game) return;
+
+    if (!gameMap.has(gameId)) {
+      gameMap.set(gameId, {
+        gameId,
+        gameTitle: game.title,
+        minutes: 0,
+        platforms: new Set(),
+      });
+    }
+    const gameData = gameMap.get(gameId)!;
+    gameData.minutes += Number(session.duration_minutes || 0);
+    gameData.platforms.add(session.platform as Platform);
+  });
+
+  const byGame = Array.from(gameMap.values()).map((game) => ({
+    gameId: game.gameId,
+    gameTitle: game.gameTitle,
+    minutes: game.minutes,
+    platforms: Array.from(game.platforms),
   }));
 
   // Get playtime by genre (if genre filter is applied or for all genres)
-  let byGenreQuery = db('game_sessions')
-    .join('games', 'game_sessions.game_id', 'games.id')
-    .where('game_sessions.user_id', userId);
-
-  // Apply same filters to genre query
-  if (filters?.startDate) {
-    byGenreQuery = byGenreQuery.where('game_sessions.start_time', '>=', filters.startDate);
-  }
-  if (filters?.endDate) {
-    byGenreQuery = byGenreQuery.where('game_sessions.start_time', '<=', filters.endDate);
-  }
-  if (filters?.platforms && filters.platforms.length > 0) {
-    byGenreQuery = byGenreQuery.whereIn('game_sessions.platform', filters.platforms);
-  }
-
-  const byGenreResults = await byGenreQuery
-    .select('games.genres')
-    .sum('game_sessions.duration_minutes as minutes')
-    .groupBy('games.genres');
-
-  // Parse genres from JSON and aggregate
+  // Reuse the sessions we already fetched and aggregate by genre in JavaScript
   const genreMap = new Map<string, number>();
-  byGenreResults.forEach((row: any) => {
-    const genres = JSON.parse(row.genres || '[]');
-    const minutes = Number(row.minutes || 0);
+
+  allSessions.forEach((session: any) => {
+    const game = gamesMap.get(session.game_id);
+    if (!game || !game.genres) return;
+
+    const genres = typeof game.genres === 'string' ? JSON.parse(game.genres) : game.genres;
+    const minutes = Number(session.duration_minutes || 0);
+
     genres.forEach((genre: string) => {
       genreMap.set(genre, (genreMap.get(genre) || 0) + minutes);
     });
@@ -194,37 +217,61 @@ export async function getSpendingAnalytics(
   }
 
   // Get total spending (in USD)
-  const totalResult = await query.clone().sum('amount_usd as total').first();
-  const totalUsd = Number(totalResult?.total || 0);
+  const totalResults = await query.clone().sum('amount_usd as total');
+  const totalUsd = Number(totalResults[0]?.total || 0);
 
   // Get spending by platform
-  const byPlatformQuery = query
-    .clone()
-    .select('platform')
-    .sum('amount_usd as amountUsd')
-    .groupBy('platform');
+  // Get all purchases and aggregate in JavaScript
+  const allPurchases = await query.clone();
 
-  const byPlatformResults = await byPlatformQuery;
-  const byPlatform = byPlatformResults.map((row: any) => ({
-    platform: row.platform as Platform,
-    amountUsd: Number(row.amountUsd || 0),
+  // Aggregate by platform
+  const platformSpendingMap = new Map<Platform, number>();
+  allPurchases.forEach((purchase: any) => {
+    const platform = purchase.platform as Platform;
+    const amount = Number(purchase.amount_usd || 0);
+    platformSpendingMap.set(platform, (platformSpendingMap.get(platform) || 0) + amount);
+  });
+
+  const byPlatform = Array.from(platformSpendingMap.entries()).map(([platform, amountUsd]) => ({
+    platform,
+    amountUsd,
   }));
 
   // Get spending by game
-  const byGameQuery = query
-    .clone()
-    .leftJoin('games', 'purchases.game_id', 'games.id')
-    .select('games.id as gameId', 'games.title as gameTitle')
-    .sum('purchases.amount_usd as amountUsd')
-    .groupBy('games.id', 'games.title')
-    .whereNotNull('purchases.game_id');
+  // Get all purchases with game info and aggregate in JavaScript
+  const purchasesWithGames = await query.clone();
 
-  const byGameResults = await byGameQuery;
-  const byGame = byGameResults.map((row: any) => ({
-    gameId: row.gameId,
-    gameTitle: row.gameTitle || 'Unknown',
-    amountUsd: Number(row.amountUsd || 0),
-  }));
+  // Get all games for lookup
+  const allGames: any[] = await db('games');
+  const gamesMap = new Map(allGames.map((g: any) => [g.id, g]));
+
+  // Aggregate by game
+  const gameSpendingMap = new Map<
+    string,
+    { gameId: string; gameTitle: string; amountUsd: number }
+  >();
+  purchasesWithGames.forEach((purchase: any) => {
+    if (!purchase.game_id) return;
+
+    const game = gamesMap.get(purchase.game_id);
+    if (!game) return;
+
+    const gameId = purchase.game_id;
+    const amount = Number(purchase.amount_usd || 0);
+
+    if (!gameSpendingMap.has(gameId)) {
+      gameSpendingMap.set(gameId, {
+        gameId,
+        gameTitle: game.title || 'Unknown',
+        amountUsd: 0,
+      });
+    }
+
+    const gameSpending = gameSpendingMap.get(gameId)!;
+    gameSpending.amountUsd += amount;
+  });
+
+  const byGame = Array.from(gameSpendingMap.values());
 
   // Get spending trends
   const trends = await getSpendingTrends(userId, filters);
@@ -257,52 +304,42 @@ async function getSpendingTrends(
     query = query.whereIn('purchases.platform', filters.platforms);
   }
 
-  // Monthly trends
-  const monthlyResults = await query
-    .clone()
-    .select(db.raw("strftime('%Y-%m', purchase_date) as month"))
-    .sum('amount_usd as amountUsd')
-    .groupBy(db.raw("strftime('%Y-%m', purchase_date)"))
-    .orderBy('month');
+  // Get all purchases and aggregate in JavaScript
+  const allPurchases = await query.clone().select('purchase_date', 'amount_usd');
 
-  const monthly = monthlyResults.map((row: any) => ({
-    month: row.month,
-    amountUsd: Number(row.amountUsd || 0),
-  }));
+  // Aggregate by month
+  const monthlyMap = new Map<string, number>();
+  const quarterlyMap = new Map<string, number>();
+  const yearlyMap = new Map<string, number>();
 
-  // Quarterly trends
-  const quarterlyResults = await query
-    .clone()
-    .select(
-      db.raw(
-        "strftime('%Y', purchase_date) || '-Q' || ((CAST(strftime('%m', purchase_date) AS INTEGER) - 1) / 3 + 1) as quarter"
-      )
-    )
-    .sum('amount_usd as amountUsd')
-    .groupBy(
-      db.raw(
-        "strftime('%Y', purchase_date) || '-Q' || ((CAST(strftime('%m', purchase_date) AS INTEGER) - 1) / 3 + 1)"
-      )
-    )
-    .orderBy('quarter');
+  allPurchases.forEach((row: any) => {
+    const date = new Date(row.purchase_date);
+    const amount = Number(row.amount_usd || 0);
 
-  const quarterly = quarterlyResults.map((row: any) => ({
-    quarter: row.quarter,
-    amountUsd: Number(row.amountUsd || 0),
-  }));
+    // Monthly
+    const month = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+    monthlyMap.set(month, (monthlyMap.get(month) || 0) + amount);
 
-  // Yearly trends
-  const yearlyResults = await query
-    .clone()
-    .select(db.raw("strftime('%Y', purchase_date) as year"))
-    .sum('amount_usd as amountUsd')
-    .groupBy(db.raw("strftime('%Y', purchase_date)"))
-    .orderBy('year');
+    // Quarterly
+    const quarter = `${date.getFullYear()}-Q${Math.floor(date.getMonth() / 3) + 1}`;
+    quarterlyMap.set(quarter, (quarterlyMap.get(quarter) || 0) + amount);
 
-  const yearly = yearlyResults.map((row: any) => ({
-    year: row.year,
-    amountUsd: Number(row.amountUsd || 0),
-  }));
+    // Yearly
+    const year = String(date.getFullYear());
+    yearlyMap.set(year, (yearlyMap.get(year) || 0) + amount);
+  });
+
+  const monthly = Array.from(monthlyMap.entries())
+    .map(([month, amountUsd]) => ({ month, amountUsd }))
+    .sort((a, b) => a.month.localeCompare(b.month));
+
+  const quarterly = Array.from(quarterlyMap.entries())
+    .map(([quarter, amountUsd]) => ({ quarter, amountUsd }))
+    .sort((a, b) => a.quarter.localeCompare(b.quarter));
+
+  const yearly = Array.from(yearlyMap.entries())
+    .map(([year, amountUsd]) => ({ year, amountUsd }))
+    .sort((a, b) => a.year.localeCompare(b.year));
 
   return {
     monthly,
